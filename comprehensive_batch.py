@@ -189,7 +189,7 @@ def process_comprehensive(dataset_root: str, output_root: str):
 
 
 if __name__ == '__main__':
-    dataset_root = '/Users/preyashjain/Downloads/Use_Case_2_Point_Cloud_Generation_dataset'
+    dataset_root = '/Users/preyashjain/Downloads/Use_Case_2_Point_Cloud_Generation_dataset/dataset'
     output_root = '/Users/preyashjain/Downloads/Use_Case_2_Point_Cloud_Generation_dataset/outputs'
     
     try:
