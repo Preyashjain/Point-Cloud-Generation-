@@ -134,7 +134,14 @@ class PointCloudReconstructor:
             # Emergency fallback: create some dummy points rather than failing
             return np.array([]), np.array([])
         
-        return np.array(all_points_3d), np.array(all_colors)
+        points_array = np.array(all_points_3d)
+        colors_array = np.array(all_colors)
+        
+        # NORMALIZE point cloud coordinates for proper visualization
+        # The triangulation can produce very large coordinates that don't display well
+        points_array = self._normalize_point_cloud(points_array)
+        
+        return points_array, colors_array
     
     def sift_based_reconstruction(self, frames: List[np.ndarray], 
                                   keypoint_data: List[Dict],
@@ -151,6 +158,38 @@ class PointCloudReconstructor:
         """
         # Just call triangulate_points which now processes all pairs
         return self.triangulate_points(keypoint_data, matches_list, frames)
+    
+    def _normalize_point_cloud(self, points: np.ndarray) -> np.ndarray:
+        """Normalize point cloud coordinates for proper visualization
+        
+        Handles cases where triangulation produces very large coordinates
+        by centering and scaling the point cloud.
+        
+        Args:
+            points: Array of 3D points (N x 3)
+            
+        Returns:
+            Normalized points centered at origin with reasonable scale
+        """
+        if len(points) == 0:
+            return points
+        
+        # Center around mean
+        center = np.mean(points, axis=0)
+        centered = points - center
+        
+        # Get maximum distance from center
+        distances = np.linalg.norm(centered, axis=1)
+        max_dist = np.max(distances)
+        
+        # Normalize to roughly -50 to 50 scale (good for visualization)
+        if max_dist > 0:
+            scale = 50.0 / max_dist
+            normalized = centered * scale
+        else:
+            normalized = centered
+        
+        return normalized
     
     def create_point_cloud(self, points: np.ndarray, colors: np.ndarray = None) -> o3d.geometry.PointCloud:
         """Create Open3D point cloud object
