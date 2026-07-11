@@ -305,11 +305,12 @@ class BatchReconstructionPipeline:
 def main():
     """Main execution"""
     import argparse
-    
+
+    project_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description='Batch point cloud reconstruction')
-    parser.add_argument('--dataset', default='/Users/preyashjain/Downloads/Use_Case_2_Point_Cloud_Generation_dataset',
+    parser.add_argument('--dataset', default=str(project_root / 'dataset'),
                        help='Dataset root directory')
-    parser.add_argument('--output', default='/Users/preyashjain/Downloads/Use_Case_2_Point_Cloud_Generation_dataset/outputs',
+    parser.add_argument('--output', default=str(project_root / 'outputs'),
                        help='Output root directory')
     parser.add_argument('--max-frames', type=int, default=50,
                        help='Maximum frames to process per video')

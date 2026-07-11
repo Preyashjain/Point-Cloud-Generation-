@@ -3,8 +3,8 @@
 import sys
 from pathlib import Path
 
-# Add src to path
-sys.path.insert(0, '/Users/preyashjain/Downloads/Use_Case_2_Point_Cloud_Generation_dataset/src')
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT / 'src'))
 
 print("=" * 60)
 print("Point Cloud Generation Pipeline - Installation Test")
@@ -38,7 +38,7 @@ except Exception as e:
 # Test dataset access
 print("\n2. Testing dataset access...")
 try:
-    dataset_root = '/Users/preyashjain/Downloads/Use_Case_2_Point_Cloud_Generation_dataset'
+    dataset_root = PROJECT_ROOT / 'dataset'
     loader = DataLoader(dataset_root)
     parts = loader.list_parts()
     print(f"   ✓ Dataset loaded with {len(parts)} parts")
@@ -97,7 +97,7 @@ except Exception as e:
 # Test output directories
 print("\n5. Testing output structure...")
 try:
-    output_base = '/Users/preyashjain/Downloads/Use_Case_2_Point_Cloud_Generation_dataset/outputs'
+    output_base = PROJECT_ROOT / 'outputs'
     output_dirs = create_output_dirs(output_base)
     print(f"   ✓ Output directories created")
     for name, path in output_dirs.items():
@@ -116,7 +116,7 @@ print("\nNext steps:")
 print("1. Try the interactive notebook:")
 print("   jupyter notebook notebooks/01_Complete_Pipeline.ipynb")
 print("\n2. Or use batch processing:")
-print("   python src/pipeline.py --limit 3 --complexity 1_single")
+print("   python3 src/pipeline.py --limit 3 --complexity 1_single")
 print("\n3. Check the README for more information:")
-print("   cat README_PROJECT.md")
+print("   cat README.md")
 print("=" * 60)

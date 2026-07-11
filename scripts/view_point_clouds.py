@@ -8,9 +8,8 @@ import os
 from pathlib import Path
 
 PORT = 8888
-OUTPUTS_DIR = Path(__file__).parent / "outputs" / "point_clouds"
-TEST_OUTPUTS_DIR = Path(__file__).parent / "outputs_test" / "point_clouds"
-DIRECTORY = OUTPUTS_DIR if OUTPUTS_DIR.exists() else TEST_OUTPUTS_DIR
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DIRECTORY = PROJECT_ROOT / "outputs" / "point_clouds"
 
 class MyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
@@ -305,7 +304,7 @@ def get_html():
 """
 
 if __name__ == '__main__':
-    os.chdir(Path(__file__).parent)
+    os.chdir(PROJECT_ROOT)
     
     with socketserver.TCPServer(("", PORT), MyHTTPRequestHandler) as httpd:
         print("=" * 70)
