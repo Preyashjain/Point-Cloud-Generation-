@@ -8,7 +8,9 @@ import os
 from pathlib import Path
 
 PORT = 8888
-DIRECTORY = Path(__file__).parent / "outputs_test" / "point_clouds"
+OUTPUTS_DIR = Path(__file__).parent / "outputs" / "point_clouds"
+TEST_OUTPUTS_DIR = Path(__file__).parent / "outputs_test" / "point_clouds"
+DIRECTORY = OUTPUTS_DIR if OUTPUTS_DIR.exists() else TEST_OUTPUTS_DIR
 
 class MyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
@@ -42,6 +44,7 @@ def get_html():
 <!DOCTYPE html>
 <html>
 <head>
+    <meta charset="utf-8">
     <title>Point Cloud Viewer</title>
     <style>
         body {{

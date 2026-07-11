@@ -103,7 +103,7 @@ class VideoProcessor:
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             else:
                 gray = frame
-            
+
             kp, des = self.sift.detectAndCompute(gray, None)
             
             # Convert keypoints to array format
@@ -117,13 +117,15 @@ class VideoProcessor:
             })
         
         return keypoint_data
-    
-    def match_features(self, keypoint_data: List[Dict], ratio_test: float = 0.7) -> List[Tuple]:
+
+    def match_features(self, keypoint_data: List[Dict], ratio_test: float = 0.65,
+                       max_matches_per_pair: int = 3000) -> List[Tuple]:
         """Match features between consecutive frames
         
         Args:
             keypoint_data: List of keypoint data from detect_keypoints
             ratio_test: Lowe's ratio test threshold
+            max_matches_per_pair: Upper bound on retained matches per frame pair
             
         Returns:
             List of matches between consecutive frames
@@ -148,6 +150,10 @@ class VideoProcessor:
                     m, n = match_pair
                     if m.distance < ratio_test * n.distance:
                         good_matches.append(m)
+
+            good_matches.sort(key=lambda match: match.distance)
+            if max_matches_per_pair is not None and len(good_matches) > max_matches_per_pair:
+                good_matches = good_matches[:max_matches_per_pair]
             
             matches_list.append(good_matches)
         

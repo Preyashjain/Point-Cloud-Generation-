@@ -111,6 +111,10 @@ class PointCloudReconstructor:
                         # Accept point if in reasonable bounds (very wide range)
                         if np.any(np.isnan(pt_3d)) or np.any(np.isinf(pt_3d)):
                             continue
+
+                        # Drop extreme outliers that would throw off the shape.
+                        if np.max(np.abs(pt_3d)) > 250.0:
+                            continue
                         
                         all_points_3d.append(pt_3d)
                         valid_count += 1
@@ -140,6 +144,7 @@ class PointCloudReconstructor:
         # NORMALIZE point cloud coordinates for proper visualization
         # The triangulation can produce very large coordinates that don't display well
         points_array = self._normalize_point_cloud(points_array)
+        points_array, colors_array = self._clean_point_cloud(points_array, colors_array)
         
         return points_array, colors_array
     
@@ -190,6 +195,58 @@ class PointCloudReconstructor:
             normalized = centered
         
         return normalized
+
+    def _clean_point_cloud(self, points: np.ndarray, colors: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """Remove isolated noise and duplicate clusters from a point cloud.
+
+        The reconstruction step intentionally keeps a lot of candidates, but the
+        final exported cloud should favor coherent object structure over raw volume.
+        """
+        if len(points) == 0:
+            return points, colors
+
+        try:
+            # Very small clouds are usually already sparse because the source data
+            # had few consistent correspondences. Keep them as-is.
+            if len(points) < 3000:
+                return points, colors
+
+            pcd = self.create_point_cloud(points, colors)
+
+            # Adaptive voxel size based on the current cloud extent.
+            extent = np.ptp(points, axis=0)
+            largest_extent = float(np.max(extent)) if extent.size else 0.0
+            voxel_size = max(largest_extent / 4000.0, 0.0025)
+
+            # Reduce redundant triangulation duplicates first, but only gently.
+            if largest_extent > 0 and len(points) > 20000:
+                pcd = pcd.voxel_down_sample(voxel_size=voxel_size)
+
+            # Remove isolated speckles while preserving the main shape.
+            if len(pcd.points) >= 50:
+                pcd, _ = pcd.remove_statistical_outlier(
+                    nb_neighbors=min(30, max(12, len(pcd.points) // 80)),
+                    std_ratio=2.2,
+                )
+
+            cleaned_points = np.asarray(pcd.points)
+            cleaned_colors = np.asarray(pcd.colors)
+
+            # Keep the cleaned cloud only if it still preserves most of the data.
+            if len(cleaned_points) < max(3000, int(len(points) * 0.55)):
+                return points, colors
+
+            if len(cleaned_points) == 0:
+                return points, colors
+
+            if cleaned_colors.size:
+                cleaned_colors = np.clip(cleaned_colors * 255.0, 0, 255).astype(np.uint8)
+            else:
+                cleaned_colors = colors[:len(cleaned_points)]
+
+            return cleaned_points, cleaned_colors
+        except Exception:
+            return points, colors
     
     def create_point_cloud(self, points: np.ndarray, colors: np.ndarray = None) -> o3d.geometry.PointCloud:
         """Create Open3D point cloud object
