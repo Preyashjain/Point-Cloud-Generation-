@@ -1,0 +1,221 @@
+================================================
+SLIDE 1 — TITLE
+================================================
+
+3D Point Cloud Generation
+Progress Report — Intermediate Results
+
+Maik Steiger · June 2026
+
+
+================================================
+SLIDE 2 — QUICK RECAP
+================================================
+
+Quick Recap
+
+What we built before:
+- Structure-from-Motion pipeline for industrial part scanning
+- Dataset: INNO-GRIP — RGB videos of parts on a rotating platform
+- SIFT features, sequential pair matching, basic triangulation
+
+Changes we were asked to make:
+- Replace SIFT with a learned feature extractor (SuperPoint + LightGlue)
+- Improve pose estimation — reduce reliance on RANSAC drift
+- Add multi-view track building instead of pair-by-pair triangulation
+- Introduce dense depth estimation as an optional densification stage
+- Build a proper evaluation framework against laser-scanner ground truth
+
+
+================================================
+SLIDE 3 — PIPELINE IMPLEMENTATION STATUS
+================================================
+
+Pipeline Implementation Status
+
+Stages:
+  Video Frames
+    → Feature Extraction (SIFT or SuperPoint+LightGlue)
+    → Feature Matching (FLANN or LightGlue)
+    → Pose Estimation (Orbit Rig or Essential Matrix + RANSAC)
+    → Triangulation (DLT or HLoc Multi-view Tracks)
+    → Point Cloud Filtering (SOR → Density → Center-Distance)
+    → [Optional] Dense Depth Estimation (Depth Anything v2)
+    → Evaluation vs Ground Truth (Chamfer / F-score)
+
+Status:
+  Done:
+  - Feature extraction (both SIFT and SuperPoint)
+  - Pose estimation (orbit rig + RANSAC fallback)
+  - Triangulation (DLT + HLoc multi-view tracks)
+  - Point cloud filtering
+  - Dense depth integration (Depth Anything v2)
+  - Evaluation framework + HTML report
+
+  In Progress:
+  - Full batch evaluation + statistical analysis
+
+
+================================================
+SLIDE 4 — DEEP DIVE: FEATURE EXTRACTION
+================================================
+
+Deep Dive: Feature Extraction
+
+Two extractors — same interface, swappable at runtime
+
+SuperPoint + LightGlue (default):
+  - SuperPoint: self-supervised convolutional keypoint detector + descriptor
+      Max keypoints: 4,096 · Detection threshold: 0.003 · NMS radius: 3 px
+  - LightGlue: transformer-based matcher with early-exit confidence
+      Depth confidence: 0.95 · Width confidence: 0.99
+  - Runs on GPU
+
+SIFT + FLANN (fallback / comparison):
+  - Prefers pycolmap SIFT (exact VLFeat implementation); falls back to OpenCV SIFT
+  - Max keypoints: 8,000 · Contrast threshold: 0.02 · Lowe ratio: 0.75
+  - Mutual nearest-neighbor cross-check enabled
+  - RootSIFT normalization applied (L1-norm then sqrt)
+      → improves recall on low-texture industrial surfaces
+
+Both extractors share the same data interface so the rest of the pipeline
+is extractor-agnostic.
+
+
+================================================
+SLIDE 5 — DEEP DIVE: CAMERA POSE & TRIANGULATION
+================================================
+
+Deep Dive: Camera Pose & Triangulation
+
+Strategy 1 — Analytical Orbit Rig (primary):
+  The rig geometry is fixed and known:
+    Orbit radius:    400 mm
+    Platform height: 410 mm
+    Camera distance from center: ~573 mm
+    Coverage: full 360° revolution
+    Frame stride: 5 frames ≈ 8° per step
+
+  orbit_pose(θ) returns (R, t) analytically — no drift, no RANSAC needed.
+
+Strategy 2 — Essential Matrix + RANSAC (fallback):
+  1. Optional homography pre-filter (exploits mostly-rotational orbital motion)
+  2. Essential matrix estimation with known camera intrinsics
+  3. cv2.recoverPose — cheirality check selects correct R/t
+  4. DLT triangulation (cv2.triangulatePoints); points behind camera → rejected
+
+Multi-view Track Building (HLoc Triangulator):
+  - Union-Find builds observation tracks across all frames
+  - One unique 3D point per track (no near-duplicate points)
+  - Triangulates using the widest-baseline view pair → lower depth uncertainty
+  - Pure Python/NumPy implementation (no native library dependency)
+
+
+================================================
+SLIDE 6 — BUGS & CHALLENGES
+================================================
+
+Bugs & Challenges
+
+1. Windows / Library Incompatibility
+   - FAISS/COLMAP triangulation crashes on Windows
+   - Fix: rewrote triangulator in pure NumPy with Union-Find track building
+
+2. Focal Length Calibration
+   - Initial estimate was off → scale factors drifted significantly across samples
+   - Iterative correction converged to 147 mm (scale = 0.9639)
+   - Reprojection error filtering had to be disabled by default
+     because orbit geometry uncertainty is 10–100 px
+
+3. Depth Densification Instability
+   - Depth Anything v2 affine alignment needs ≥ 4 sparse anchor points per frame
+   - Fewer points → fallback to scale-only or identity (unreliable depth scale)
+   - Background contamination (table, walls) required explicit clipping:
+       depth ≤ 2.5 × orbit distance  AND  distance from center ≤ ~300 mm
+
+4. Match Gap Tuning
+   - Too small baseline (gap = 3) → shallow angles → noisy triangulation
+   - Too large (gap > 15) → too few matches → sparse, holey cloud
+   - Best trade-off found at match-gap = 8 (≈ 40° baseline)
+
+
+================================================
+SLIDE 7 — DEMO / RESULTS OVERVIEW
+================================================
+
+Demo / Results
+
+Evaluation metrics used:
+  - Chamfer Distance (symmetric): mean nearest-neighbour distance pred ↔ GT
+  - Hausdorff Distance: worst-case outlier distance
+  - F-score @ 1%, 2%, 5% of GT bounding-box diagonal
+
+Alignment before scoring:
+  1. Centroid translation (both clouds to origin)
+  2. Scale normalisation (predicted diagonal → GT diagonal)
+  3. Optional ICP refinement
+
+Sample result — G-TS-O-HI-7 / 1_single:
+  Predicted points:    3,450   (vs 1.27M GT laser-scanner points)
+  Chamfer (symmetric): 20.70
+  Hausdorff:           97.03
+  F @ 1%:              0.056
+  F @ 2%:              0.145
+  F @ 5%:              0.390
+  Scale factor:        0.975   (close to 1.0 = well-calibrated)
+
+
+================================================
+SLIDE 8 — INTERMEDIATE POINT CLOUD RESULTS
+================================================
+
+Intermediate Results
+
+27 samples processed so far:
+  - Sparse reconstructions: 1,000 – 20,000 points per sample
+  - Typical F @ 5%: 0.30 – 0.50
+  - Scale factors: 0.8 – 1.2 across objects
+
+Qualitative observations:
+  - High-texture objects (labels, paint)
+      → strong SuperPoint matches, clean clouds
+
+  - Low-texture metallic parts
+      → SIFT + RootSIFT outperforms SuperPoint in match count
+
+  - Thin / elongated parts
+      → triangulation angle problem at top/bottom of orbit
+
+  - Dark / absorptive materials
+      → sparse keypoints, Depth Anything scale alignment unstable
+
+All results visible in eval_report.html:
+  Sortable table, color-coded metrics, built from all evaluation_*.json files
+
+
+================================================
+SLIDE 9 — WHAT STILL NEEDS TO BE DONE
+================================================
+
+What Still Needs to Be Done
+
+1. Complete Batch Evaluation
+   - Run full pipeline across all remaining INNO-GRIP samples
+   - Consistent settings across all runs for fair comparison
+
+2. Post-Analysis
+   - Aggregate F-score / Chamfer distributions per object category
+   - Head-to-head comparison: SIFT vs SuperPoint+LightGlue
+   - Compare sparse (DLT) vs multi-view HLoc triangulation
+   - Compare sparse vs depth-densified cloud quality
+
+3. Identify Best & Worst Performers
+   - Which object types score highest / lowest on F @ 5%?
+   - Correlate failures with material, geometry, texture density
+   - Identify the dominant failure mode (bad poses? bad matches? bad depth?)
+
+4. Performance Optimisation
+   - Profile per-stage timing across a representative batch
+   - Tune frame stride and keypoint count
+   - Evaluate Small vs Base vs Large depth model trade-off
+   - Skip densification where sparse results are already strong

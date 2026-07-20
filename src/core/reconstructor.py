@@ -387,6 +387,112 @@ def filter_by_center_distance(pts: np.ndarray, max_dist: float) -> np.ndarray:
     return pts[np.linalg.norm(pts, axis=1) <= max_dist]
 
 
+# World frame is Y-up with the platform surface at y=0 (see orbit.py).
+_WORLD_UP = np.array([0.0, 1.0, 0.0])
+
+
+def fit_platform_plane(
+    pts: np.ndarray,
+    up_axis: np.ndarray = _WORLD_UP,
+    sample_frac: float = 0.3,
+    max_angle_deg: float = 15.0,
+    ransac_iters: int = 300,
+    inlier_thresh: float = 3.0,
+    rng: Optional[np.random.Generator] = None,
+) -> Optional[tuple[np.ndarray, float]]:
+    """RANSAC-fit the turntable plane from the lowest-lying points.
+
+    Only the bottom `sample_frac` of points (by height along `up_axis`) are
+    used as candidates, so the fit is pulled toward the platform rather than
+    the object's own surface higher up. A candidate plane is accepted only
+    if its normal is within `max_angle_deg` of the known rig up-axis — the
+    platform is physically horizontal, so a fit that drifts further than
+    that means the sampled points weren't actually a plane (too few points,
+    or a chance alignment of object geometry) and should be rejected rather
+    than trusted.
+
+    Returns (normal [3], offset) with normal . x + offset = 0 on the plane,
+    oriented so normal . up_axis > 0. Returns None when no plane with
+    enough inliers and an acceptably horizontal normal is found.
+    """
+    if len(pts) < 50:
+        return None
+
+    up = up_axis / np.linalg.norm(up_axis)
+    heights = pts @ up
+    n_candidates = max(20, int(len(pts) * sample_frac))
+    order = np.argsort(heights)
+    candidates = pts[order[:n_candidates]]
+    n = len(candidates)
+
+    rng = rng or np.random.default_rng(0)
+    cos_limit = np.cos(np.radians(max_angle_deg))
+    best_inliers = -1
+    best_plane = None
+
+    for _ in range(ransac_iters):
+        i0, i1, i2 = rng.choice(n, size=3, replace=False)
+        p0, p1, p2 = candidates[i0], candidates[i1], candidates[i2]
+        normal = np.cross(p1 - p0, p2 - p0)
+        norm_len = np.linalg.norm(normal)
+        if norm_len < 1e-6:
+            continue
+        normal = normal / norm_len
+        if normal @ up < 0:
+            normal = -normal
+        if normal @ up < cos_limit:  # too far from horizontal — reject
+            continue
+
+        offset = -(normal @ p0)
+        dist = np.abs(candidates @ normal + offset)
+        inliers = int((dist <= inlier_thresh).sum())
+        if inliers > best_inliers:
+            best_inliers = inliers
+            best_plane = (normal, offset)
+
+    return best_plane
+
+
+def platform_plane_mask(
+    pts: np.ndarray,
+    margin: float = 3.0,
+    up_axis: np.ndarray = _WORLD_UP,
+    sample_frac: float = 0.3,
+    max_angle_deg: float = 15.0,
+    ransac_iters: int = 300,
+    inlier_thresh: float = 3.0,
+) -> np.ndarray:
+    """Boolean keep-mask: True for points more than `margin` above the
+    fitted platform plane. All-True (nothing removed) when no acceptable
+    plane could be fit — filtering fails safe rather than guessing.
+    """
+    plane = fit_platform_plane(
+        pts, up_axis, sample_frac, max_angle_deg, ransac_iters, inlier_thresh
+    )
+    if plane is None:
+        return np.ones(len(pts), dtype=bool)
+    normal, offset = plane
+    return (pts @ normal + offset) > margin
+
+
+def filter_by_platform_plane(
+    pts: np.ndarray,
+    margin: float = 3.0,
+    **kwargs,
+) -> np.ndarray:
+    """Remove points at or below the platform surface.
+
+    The turntable is stationary while the camera orbits, so scratches,
+    reflections, and fingerprints on its surface triangulate consistently
+    and survive SOR/density/center-distance filtering — they read as a
+    real, if noisy, surface rather than isolated outliers. Fitting the
+    plane those points actually lie on (via `fit_platform_plane`) and
+    cutting everything at or below it removes that layer without relying
+    on the orbit rig's calibrated height being exactly correct.
+    """
+    return pts[platform_plane_mask(pts, margin=margin, **kwargs)]
+
+
 def filter_outliers(
     pts: np.ndarray,
     k: int = 20,

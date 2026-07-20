@@ -38,8 +38,10 @@ from src.core.reconstructor import (
     Reconstructor,
     filter_by_center_distance,
     filter_by_density,
+    filter_by_platform_plane,
     filter_by_reprojection,
     filter_outliers,
+    platform_plane_mask,
     save_ply,
     voxel_downsample,
 )
@@ -211,6 +213,19 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     p.add_argument(
+        "--platform-margin",
+        type=float,
+        default=3.0,
+        metavar="MM",
+        help=(
+            "Height margin (mm) above the RANSAC-fit turntable plane; "
+            "points at or below this are removed as platform noise / "
+            "fingerprints (only applied for orbit-rig poses, since the "
+            "Y-up world frame is only calibrated in that mode). "
+            "0 = off."
+        ),
+    )
+    p.add_argument(
         "--dense-voxel",
         type=float,
         default=1.0,
@@ -343,6 +358,19 @@ def _run_depth_densification(
             f"\n  Voxel filter ({voxel} units): "
             f"{n_before:,} → {len(merged_pts):,} points"
         )
+
+    platform_margin = getattr(args, "platform_margin", 3.0)
+    if platform_margin > 0 and len(merged_pts) > 0:
+        n_before = len(merged_pts)
+        keep = platform_plane_mask(merged_pts, margin=platform_margin)
+        merged_pts = merged_pts[keep]
+        if merged_colors is not None:
+            merged_colors = merged_colors[keep]
+        if len(merged_pts) < n_before:
+            print(
+                f"\n  Platform-plane filter (margin={platform_margin:.1f} mm): "
+                f"{n_before:,} → {len(merged_pts):,} points"
+            )
 
     save_ply(base_out / "dense.ply", merged_pts, merged_colors)
     print(f"\n  Dense : {len(merged_pts):,} pts  →  {base_out / 'dense.ply'}")
@@ -565,6 +593,17 @@ def process_sample(
                     f"\n  Center filter (<{max_obj_dist:.0f} mm): "
                     f"{n_before:,} → {len(sparse_pts):,} points"
                 )
+            if args.platform_margin > 0:
+                n_before = len(sparse_pts)
+                sparse_pts = filter_by_platform_plane(
+                    sparse_pts, margin=args.platform_margin
+                )
+                if len(sparse_pts) < n_before:
+                    print(
+                        f"\n  Platform-plane filter (margin="
+                        f"{args.platform_margin:.1f} mm): "
+                        f"{n_before:,} → {len(sparse_pts):,} points"
+                    )
             n_before = len(sparse_pts)
             sparse_pts = filter_by_density(sparse_pts, eps=15.0, min_neighbors=10)
             if len(sparse_pts) < n_before:
@@ -731,6 +770,17 @@ def process_sample(
                 f"\n  Center filter (<{max_obj_dist:.0f} mm): "
                 f"{n_before:,} → {len(sparse_pts):,} points"
             )
+        if args.platform_margin > 0:
+            n_before = len(sparse_pts)
+            sparse_pts = filter_by_platform_plane(
+                sparse_pts, margin=args.platform_margin
+            )
+            if len(sparse_pts) < n_before:
+                print(
+                    f"\n  Platform-plane filter (margin="
+                    f"{args.platform_margin:.1f} mm): "
+                    f"{n_before:,} → {len(sparse_pts):,} points"
+                )
         n_before = len(sparse_pts)
         sparse_pts = filter_by_density(sparse_pts, eps=15.0, min_neighbors=10)
         if len(sparse_pts) < n_before:
