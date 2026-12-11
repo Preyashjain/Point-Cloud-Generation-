@@ -50,3 +50,19 @@ Then visit `http://localhost:8888`.
 ```bash
 jupyter notebook notebooks/01_Complete_Pipeline.ipynb
 ```
+
+## How results are measured
+
+`src/core/evaluator.py` compares each reconstructed cloud with its ground-truth scan using Chamfer distance, Hausdorff distance, completeness, accuracy and F-score at a distance threshold.
+
+## Limitations
+
+- Camera intrinsics are estimated from the frames, so reconstructions have no true scale. They are normalised and aligned to the ground truth with ICP before comparison.
+- To get denser clouds, the reconstructor keeps all matched points rather than only RANSAC inliers. This adds noise, so the filtering step matters for the final metrics.
+- The dataset is not included in this repository.
+
+## Context
+
+Built for a TU Dortmund course project on 3D reconstruction of industrial parts.
+
+**Tools:** Python, OpenCV, Open3D, NumPy, Jupyter.
